@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Number Guessing Game</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EAF0F4; --surface:#FFFFFF; --ink:#13222E; --muted:#5A6B78; --line:#C9D5DD;
+  --accent:#1F5FD6; --accent-ink:#FFFFFF; --win:#157A4B; --lose:#B23A2B; --dim:#D7E0E6;
+  --font:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0F1A22; --surface:#17252F; --ink:#E8F0F5; --muted:#92A5B3; --line:#2B3E4B;
+    --accent:#6FA0FF; --accent-ink:#0F1A22; --win:#4CC38A; --lose:#F08272; --dim:#223341;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0F1A22; --surface:#17252F; --ink:#E8F0F5; --muted:#92A5B3; --line:#2B3E4B;
+  --accent:#6FA0FF; --accent-ink:#0F1A22; --win:#4CC38A; --lose:#F08272; --dim:#223341;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.5;min-height:100vh}
+main{max-width:560px;margin:0 auto;padding:28px 18px 40px}
+h1{font-size:clamp(2rem,8vw,3rem);font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0 0 8px}
+.lead{color:var(--muted);margin:0 0 24px;max-width:46ch}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px}
+.pips{display:flex;gap:8px;align-items:center;margin-bottom:16px}
+.pips span.label{font-weight:700;margin-right:auto}
+.pip{width:22px;height:22px;border-radius:50%;border:2px solid var(--accent);background:var(--accent)}
+.pip.used{background:transparent;opacity:.45}
+.board{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:18px}
+.tile{font:inherit;font-weight:700;font-size:1.25rem;padding:14px 0;border-radius:10px;border:2px solid var(--ink);
+  background:var(--surface);color:var(--ink);cursor:pointer}
+.tile:hover:not(:disabled){background:var(--ink);color:var(--surface)}
+.tile.out{background:var(--dim);border-color:transparent;color:var(--muted);text-decoration:line-through}
+.tile.win{background:var(--win);border-color:var(--win);color:#fff}
+.tile.reveal{border-color:var(--lose);color:var(--lose)}
+.tile:disabled{cursor:default}
+.tile:focus-visible,input:focus-visible,.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:10px}
+input{flex:1;min-width:0;font:inherit;font-size:1.1rem;padding:12px 14px;border-radius:10px;border:2px solid var(--line);
+  background:var(--bg);color:var(--ink)}
+.btn{font:inherit;font-weight:700;padding:12px 20px;border-radius:10px;border:2px solid var(--accent);
+  background:var(--accent);color:var(--accent-ink);cursor:pointer}
+.btn.alt{background:transparent;color:var(--ink);border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+#msg{min-height:3.2em;margin:16px 0 0;font-size:1.05rem;font-weight:500}
+#msg.good{color:var(--win)} #msg.bad{color:var(--lose)} #msg.hint{color:var(--ink)}
+#msg small{display:block;color:var(--muted);font-weight:400;font-size:.9rem}
+.end{display:none;margin-top:14px}
+.end.show{display:block}
+.end p{margin:0 0 12px;font-weight:700}
+</style>
+</head>
+<body>
+<main>
+  <h1>Number Guessing Game</h1>
+  <p class="lead">I’m thinking of a number from 1 to 20. You have 5 attempts. Type a guess or tap a number.</p>
+
+  <section class="panel" aria-label="Game">
+    <div class="pips" id="pips" aria-live="polite"><span class="label" id="pipLabel"></span></div>
+    <div class="board" id="board"></div>
+    <div class="row">
+      <input id="guess" type="text" inputmode="numeric" autocomplete="off" placeholder="Enter your guess" aria-label="Your guess">
+      <button class="btn" id="submit" type="button">Guess</button>
+    </div>
+    <p id="msg" aria-live="polite"></p>
+    <div class="end" id="end">
+      <p id="endText"></p>
+      <button class="btn" id="again" type="button">Play again</button>
+      <button class="btn alt" id="stop" type="button">No, thanks</button>
+    </div>
+  </section>
+</main>
+
+<script>
+// ----- Game settings (same as the Python version) -----
+var MIN_NUMBER = 1, MAX_NUMBER = 20, MAX_ATTEMPTS = 5;
+var secret, attemptsUsed, gameOver;
+
+var boardEl = document.getElementById("board"), pipsEl = document.getElementById("pips"),
+    pipLabel = document.getElementById("pipLabel"), msgEl = document.getElementById("msg"),
+    inputEl = document.getElementById("guess"), submitEl = document.getElementById("submit"),
+    endEl = document.getElementById("end"), endText = document.getElementById("endText");
+
+function say(text, kind, note) {
+  msgEl.className = kind;
+  msgEl.textContent = text;
+  if (note) { var s = document.createElement("small"); s.textContent = note; msgEl.appendChild(s); }
+}
+
+function drawPips() {
+  pipsEl.querySelectorAll(".pip").forEach(function (p) { p.remove(); });
+  for (var i = 0; i < MAX_ATTEMPTS; i++) {
+    var p = document.createElement("span");
+    p.className = "pip" + (i < attemptsUsed ? " used" : "");
+    pipsEl.appendChild(p);
+  }
+  pipLabel.textContent = (MAX_ATTEMPTS - attemptsUsed) + " of " + MAX_ATTEMPTS + " attempts left";
+}
+
+function tile(n) { return boardEl.children[n - MIN_NUMBER]; }
+
+function newGame() {
+  secret = Math.floor(Math.random() * (MAX_NUMBER - MIN_NUMBER + 1)) + MIN_NUMBER;
+  attemptsUsed = 0; gameOver = false;
+  boardEl.innerHTML = "";
+  for (var n = MIN_NUMBER; n <= MAX_NUMBER; n++) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "tile"; b.textContent = n; b.dataset.n = n;
+    b.addEventListener("click", function (e) { submitGuess(e.currentTarget.dataset.n); });
+    boardEl.appendChild(b);
+  }
+  endEl.classList.remove("show");
+  inputEl.disabled = false; submitEl.disabled = false; inputEl.value = "";
+  drawPips();
+  say("Make your first guess.", "hint");
+  inputEl.focus();
+}
+
+function finish(won) {
+  gameOver = true;
+  inputEl.disabled = true; submitEl.disabled = true;
+  boardEl.querySelectorAll(".tile").forEach(function (t) { t.disabled = true; });
+  if (won) { tile(secret).classList.add("win"); endText.textContent = "Play again?"; }
+  else { tile(secret).classList.add("reveal"); endText.textContent = "Game over! The correct number was " + secret + ". Play again?"; }
+  endEl.classList.add("show");
+  document.getElementById("again").focus();
+}
+
+function submitGuess(raw) {
+  if (gameOver) return;
+  var text = String(raw).trim();
+  var left = MAX_ATTEMPTS - attemptsUsed;
+
+  // Invalid input (text, decimal, empty): does NOT use an attempt
+  if (!/^[+-]?\d+$/.test(text)) {
+    say("Invalid input! Please enter a whole number.", "bad", "No attempt used. You still have " + left + " attempts left.");
+    inputEl.select(); return;
+  }
+  var guess = parseInt(text, 10);
+
+  // Out-of-range input: does NOT use an attempt
+  if (guess < MIN_NUMBER || guess > MAX_NUMBER) {
+    say("Out of range! Please enter a number between " + MIN_NUMBER + " and " + MAX_NUMBER + ".", "bad",
+        "No attempt used. You still have " + left + " attempts left.");
+    inputEl.select(); return;
+  }
+
+  // Valid guess: now it counts as an attempt
+  attemptsUsed++;
+  drawPips();
+  inputEl.value = "";
+
+  if (guess === secret) {
+    say("Congratulations! You guessed the number " + secret + " in " + attemptsUsed + " attempt(s)!", "good");
+    finish(true); return;
+  } else if (guess < secret) {
+    say("Too low! Try a higher number.", "hint");
+    for (var n = MIN_NUMBER; n <= guess; n++) tile(n).classList.add("out");   // numbers up to guess are ruled out
+  } else {
+    say("Too high! Try a lower number.", "hint");
+    for (var m = guess; m <= MAX_NUMBER; m++) tile(m).classList.add("out");   // numbers from guess up are ruled out
+  }
+  if (attemptsUsed >= MAX_ATTEMPTS) {
+    say("Game over! You have used all " + MAX_ATTEMPTS + " attempts.", "bad");
+    finish(false);
+  } else { inputEl.focus(); }
+}
+
+submitEl.addEventListener("click", function () { submitGuess(inputEl.value); });
+inputEl.addEventListener("keydown", function (e) { if (e.key === "Enter") submitGuess(inputEl.value); });
+document.getElementById("again").addEventListener("click", newGame);
+document.getElementById("stop").addEventListener("click", function () {
+  endText.textContent = "Thanks for playing. Goodbye!";
+  document.getElementById("again").style.display = "none";
+  this.style.display = "none";
+  say("", "hint");
+});
+newGame();
+</script>
+</body>
+</html>
